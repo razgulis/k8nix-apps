@@ -1,0 +1,150 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: paperclip
+  namespace: ai-data
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: paperclip
+  template:
+    metadata:
+      labels:
+        app: paperclip
+    spec:
+      nodeSelector:
+        k8nix.io/ai-data: "true"
+      terminationGracePeriodSeconds: 60
+      initContainers:
+      - name: init-paperclip-home
+        image: ghcr.io/paperclipai/paperclip@sha256:02b17752d669ab2461fc8dac319495bf10281554c269241f33dbaffb0c449b63
+        imagePullPolicy: IfNotPresent
+        command:
+        - /bin/sh
+        - -lc
+        - |
+          set -eu
+          mkdir -p /paperclip
+          chown -R 1000:1000 /paperclip
+        volumeMounts:
+        - name: paperclip-home
+          mountPath: /paperclip
+      containers:
+      - name: paperclip
+        image: ghcr.io/paperclipai/paperclip@sha256:02b17752d669ab2461fc8dac319495bf10281554c269241f33dbaffb0c449b63
+        imagePullPolicy: IfNotPresent
+        envFrom:
+        - secretRef:
+            name: paperclip-provider-auth
+            optional: true
+        env:
+        - name: HOST
+          value: "0.0.0.0"
+        - name: PORT
+          value: "3100"
+        - name: PAPERCLIP_BIND
+          value: "lan"
+        - name: PAPERCLIP_HOME
+          value: /paperclip
+        - name: PAPERCLIP_INSTANCE_ID
+          value: default
+        - name: PAPERCLIP_DEPLOYMENT_MODE
+          value: authenticated
+        - name: PAPERCLIP_DEPLOYMENT_EXPOSURE
+          value: private
+        - name: PAPERCLIP_PUBLIC_URL
+          value: http://paperclip.k8nix
+        - name: PAPERCLIP_ALLOWED_HOSTNAMES
+          value: paperclip.k8nix
+        - name: PAPERCLIP_TELEMETRY_DISABLED
+          value: "1"
+        - name: PAPERCLIP_SECRETS_STRICT_MODE
+          value: "true"
+        - name: BETTER_AUTH_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: paperclip-auth
+              key: BETTER_AUTH_SECRET
+        - name: PAPERCLIP_AGENT_JWT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: paperclip-auth
+              key: PAPERCLIP_AGENT_JWT_SECRET
+        - name: PAPERCLIP_SECRETS_MASTER_KEY
+          valueFrom:
+            secretKeyRef:
+              name: paperclip-auth
+              key: PAPERCLIP_SECRETS_MASTER_KEY
+        - name: PAPERCLIP_DB_NAME
+          valueFrom:
+            secretKeyRef:
+              name: paperclip-postgres-auth
+              key: POSTGRES_DB
+        - name: PAPERCLIP_DB_USER
+          valueFrom:
+            secretKeyRef:
+              name: paperclip-postgres-auth
+              key: POSTGRES_USER
+        - name: PAPERCLIP_DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: paperclip-postgres-auth
+              key: POSTGRES_PASSWORD
+        - name: DATABASE_URL
+          value: postgres://$(PAPERCLIP_DB_USER):$(PAPERCLIP_DB_PASSWORD)@postgres-ai.ai-data.svc.cluster.local:5432/$(PAPERCLIP_DB_NAME)
+        - name: AWS_ACCESS_KEY_ID
+          valueFrom:
+            secretKeyRef:
+              name: minio-ai-auth
+              key: MINIO_ROOT_USER
+        - name: AWS_SECRET_ACCESS_KEY
+          valueFrom:
+            secretKeyRef:
+              name: minio-ai-auth
+              key: MINIO_ROOT_PASSWORD
+        - name: PAPERCLIP_STORAGE_PROVIDER
+          value: s3
+        - name: PAPERCLIP_STORAGE_S3_BUCKET
+          value: paperclip
+        - name: PAPERCLIP_STORAGE_S3_REGION
+          value: us-east-1
+        - name: PAPERCLIP_STORAGE_S3_ENDPOINT
+          value: http://minio-ai.ai-data.svc.cluster.local:9000
+        - name: PAPERCLIP_STORAGE_S3_FORCE_PATH_STYLE
+          value: "true"
+        ports:
+        - name: http
+          containerPort: 3100
+        resources:
+          requests:
+            cpu: 500m
+            memory: 1Gi
+          limits:
+            cpu: "2"
+            memory: 4Gi
+        readinessProbe:
+          httpGet:
+            path: /api/health
+            port: http
+          initialDelaySeconds: 20
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 12
+        livenessProbe:
+          httpGet:
+            path: /api/health
+            port: http
+          initialDelaySeconds: 60
+          periodSeconds: 20
+          timeoutSeconds: 5
+          failureThreshold: 6
+        volumeMounts:
+        - name: paperclip-home
+          mountPath: /paperclip
+      volumes:
+      - name: paperclip-home
+        persistentVolumeClaim:
+          claimName: paperclip-home
