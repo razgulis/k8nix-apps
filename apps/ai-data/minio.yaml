@@ -18,6 +18,8 @@ spec:
         k8nix.io/ai-data: "true"
       containers:
       - name: minio
+        # Kept on cached release because quay.io/minio/minio & docker.io/minio/minio
+        # no longer serve public images (HTTP 401); keeps r630-storage bootable offline.
         image: quay.io/minio/minio:RELEASE.2024-12-18T13-15-44Z
         imagePullPolicy: IfNotPresent
         args:

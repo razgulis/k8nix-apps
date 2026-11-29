@@ -1,14 +1,4 @@
 apiVersion: v1
-kind: Secret
-metadata:
-  name: grafana-admin-credentials
-  namespace: monitoring
-type: Opaque
-stringData:
-  admin-user: admin
-  admin-password: change-me-now
----
-apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: grafana-data
@@ -39,8 +29,11 @@ spec:
         app: grafana
     spec:
       securityContext:
+        runAsNonRoot: true
         fsGroup: 472
         fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
@@ -52,11 +45,15 @@ spec:
                 - r630-storage
       containers:
       - name: grafana
-        image: grafana/grafana:10.2.0
+        image: grafana/grafana:12.4.16
         imagePullPolicy: IfNotPresent
         securityContext:
           runAsUser: 472
           runAsGroup: 472
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
         resources:
           requests:
             cpu: 200m
