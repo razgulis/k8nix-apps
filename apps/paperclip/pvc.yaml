@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: paperclip-home
+  namespace: ai-data
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  accessModes:
+  - ReadWriteOnce
+  storageClassName: zfs-bulk
+  resources:
+    requests:
+      storage: 200Gi

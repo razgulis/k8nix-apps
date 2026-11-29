@@ -1,0 +1,80 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: paperclip-postgres-bootstrap
+  namespace: ai-data
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  ttlSecondsAfterFinished: 300
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+      - name: bootstrap
+        image: postgres:17-alpine
+        imagePullPolicy: IfNotPresent
+        env:
+        - name: PGHOST
+          value: postgres-ai.ai-data.svc.cluster.local
+        - name: PGPORT
+          value: "5432"
+        - name: PGDATABASE
+          valueFrom:
+            secretKeyRef:
+              name: postgres-ai-auth
+              key: POSTGRES_DB
+        - name: PGUSER
+          valueFrom:
+            secretKeyRef:
+              name: postgres-ai-auth
+              key: POSTGRES_USER
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: postgres-ai-auth
+              key: POSTGRES_PASSWORD
+        - name: PAPERCLIP_DB_NAME
+          valueFrom:
+            secretKeyRef:
+              name: paperclip-postgres-auth
+              key: POSTGRES_DB
+        - name: PAPERCLIP_DB_USER
+          valueFrom:
+            secretKeyRef:
+              name: paperclip-postgres-auth
+              key: POSTGRES_USER
+        - name: PAPERCLIP_DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: paperclip-postgres-auth
+              key: POSTGRES_PASSWORD
+        command:
+        - /bin/sh
+        - -lc
+        - |
+          set -eu
+
+          psql --dbname="$PGDATABASE" --username="$PGUSER" -v ON_ERROR_STOP=1 \
+            -v paperclip_db="$PAPERCLIP_DB_NAME" \
+            -v paperclip_user="$PAPERCLIP_DB_USER" \
+            -v paperclip_password="$PAPERCLIP_DB_PASSWORD" <<'SQL'
+          SELECT format(
+            CASE
+              WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'paperclip_user')
+                THEN 'ALTER ROLE %I LOGIN PASSWORD %L'
+              ELSE 'CREATE ROLE %I LOGIN PASSWORD %L'
+            END,
+            :'paperclip_user',
+            :'paperclip_password'
+          ) \gexec
+
+          SELECT format('CREATE DATABASE %I OWNER %I', :'paperclip_db', :'paperclip_user')
+          WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'paperclip_db')
+          \gexec
+
+          SELECT format('ALTER DATABASE %I OWNER TO %I', :'paperclip_db', :'paperclip_user')
+          \gexec
+          SQL
